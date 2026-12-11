@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""
+Adversarial benchmark suite for Ricky McCormick's notes (1999):
+  1. Competing arbitrary rulesets of identical complexity (5 named rivals + 100 random rulesets)
+  2. Competing hypothesis: synthetic vowel-dropped English abbreviations
+  3. Unrelated-domain dictionary control (exact same size as CORE_ENGLISH_WORDS)
+  4. Stratified analysis by token length (len=3, len=4, len=5, len>=6)
+
+Zero external dependencies (Python 3 standard library only).
+
+Run:
+    python3 benchmark.py
+"""
+
+import random
+import re
+
+from analyze import NOTE_1_LINES, NOTE_2_LINES, extract_alpha_tokens
+from rules import (
+    CORE_ENGLISH_WORDS,
+    build_skeleton_index,
+    consonant_skeleton,
+    generate_rule_skeletons,
+    score_tokens_with_rules,
+)
+
+# 737 real English words from unrelated domains (astronomy, botany, geology,
+# music theory, architecture, marine biology, cuisine, medieval/classical)
+# with ZERO overlap against CORE_ENGLISH_WORDS.
+UNRELATED_DOMAIN_WORDS_RAW = """
+ABACUS ABALONE ABATTOIR ABBEY ABBOT ABDOMEN ABLATIVE ABYSS ACACIA ACADEMY
+ACANTHUS ACCENT ACCOLADE ACCORDION ACETATE ACETONE ACHIEVE ACIDIC ACORN
+ACOUSTIC ACREAGE ACROBAT ACRONYM ACRYLIC ACTINIUM ADAGIO ADAPTER ADDENDUM
+ADENINE ADHESIVE ADJACENT ADJUNCT ADMIRAL ADOBE ADRENAL AERIAL AEROBIC
+AEROSOL AESTHETIC AFFIDAVIT AFFINITY AFFIX AGARIC AGATE AGAVE AGENDA
+AGITATO AGNOSTIC AGORA AGRAFFE AGRARIAN AIRFOIL AIRLOCK ALABASTER ALACRITY
+ALBATROSS ALBEDO ALBINO ALBUMEN ALCHEMY ALCOHOL ALCOVE ALDEHYDE ALDER
+ALFALFA ALGAE ALGEBRA ALGORITHM ALIBI ALIDADE ALIMONY ALKALI ALKALOID
+ALLEGRO ALLELE ALLERGEN ALLEYWAY ALLIANCE ALLIGATOR ALLIUM ALLOY ALLUVIAL
+ALMANAC ALMOND ALOOF ALPACA ALPHA ALPHABET ALPINE ALTAR ALTIMETER ALTITUDE
+ALTO ALUMINA ALUMINUM ALUMNUS ALVEOLI AMALGAM AMARANTH AMARETTO AMATEUR
+AMBER AMBERGRIS AMBIENT AMBIGUOUS AMBROSIA AMBULANCE AMBUSCADE AMENITY
+AMETHYST AMINO AMMETER AMMONIA AMMONITE AMNESIA AMNESTY AMOEBA AMPERE
+AMPHIBIAN AMPHORA AMPLIFIER AMPLITUDE AMPOULE AMULET AMYLASE ANACONDA
+ANAGRAM ANALGESIC ANALOGUE ANALYSIS ANAPEST ANARCHY ANATHEMA ANATOMY
+ANCESTOR ANCHOR ANCHOVY ANCILLARY ANDANTE ANDESITE ANDROID ANECDOTE
+ANEMIA ANEMONE ANEROID ANESTHESIA ANEURYSM ANGELICA ANGINA ANGLER ANGORA
+ANGSTROM ANGUISH ANGULAR ANHYDRITE ANILINE ANIMATE ANION ANISE ANKLET
+ANNALS ANNEAL ANNELID ANNEX ANNOTATE ANNUITY ANNULAR ANODE ANODYNE
+ANOMALY ANORAK ANOXIA ANTARCTIC ANTEATER ANTELOPE ANTENNA ANTERIOR ANTHEM
+ANTHER ANTHOLOGY ANTHRACITE ANTHRAX ANTIBODY ANTIC ANTIDOTE ANTIGEN
+ANTIMONY ANTIPASTO ANTIPODE ANTIQUE ANTLER ANTONYM ANVIL AORTA APACHE
+APARTHEID APATITE APERTURE APEX APHASIA APHELION APHID APHORISM APIARY
+APICAL APLOMB APNEA APOCRYPHA APOGEE APOLOGY APOPLEXY APOSTLE APOSTROPHE
+APOTHECARY APPARATUS APPAREL APPARITION APPEAL APPELLATE APPENDAGE APPENDIX
+APPETITE APPLAUD APPLAUSE APPLIQUE APPRAISE APPRENTICE APRICOT APRON
+APSE APTITUDE AQUAMARINE AQUANAUT AQUARIUS AQUATIC AQUEDUCT AQUEOUS
+AQUIFER AQUILINE ARABESQUE ARABLE ARACHNID ARBITER ARBITRARY ARBOR
+ARBORETUM ARCADE ARCANUM ARCHAEOLOGY ARCHAIC ARCHANGEL ARCHDUKE ARCHER
+ARCHETYPE ARCHIPELAGO ARCHITECT ARCHIVE ARCHWAY ARCTIC ARDOR ARENA
+ARGENT ARGON ARGOSY ARIA ARID ARISTOCRAT ARITHMETIC ARMADA ARMADILLO
+ARMAMENT ARMATURE ARMISTICE ARMOIRE ARMOR ARMORY AROMA AROMATIC ARPEGGIO
+ARQUEBUS ARRAIGN ARRANGE ARRAY ARREARS ARROYO ARSENAL ARSENIC ARSON
+ARTERIAL ARTERY ARTESIAN ARTHRITIS ARTHROPOD ARTICHOKE ARTICLE ARTIFACT
+ARTIFICE ARTILLERY ARTISAN ARUGULA ASBESTOS ASCEND ASCENT ASCETIC
+ASCORBIC ASEPTIC ASEXUAL ASHLAR ASPARAGUS ASPECT ASPEN ASPERITY ASPHALT
+ASPHODEL ASPHYXIA ASPIC ASPIRANT ASPIRATE ASPIRIN ASSAIL ASSASSIN ASSAULT
+ASSAY ASSEMBLE ASSEMBLY ASSENT ASSERT ASSESS ASSET ASSIGN ASSIMILATE
+ASSIST ASSIZE ASSOCIATE ASSONANCE ASSORT ASSUAGE ASSUME ASSURE ASTATINE
+ASTER ASTERISK ASTEROID ASTHMA ASTIGMATIC ASTOUND ASTRAL ASTRINGENT
+ASTROLABE ASTROLOGY ASTRONAUT ASTRONOMY ASTUTE ASYLUM ASYMMETRY ASYMPTOTE
+ATAVISM ATELIER ATHEIST ATHLETE ATLANTIC ATLAS ATMOSPHERE ATOLL ATOM
+ATOMIC ATONAL ATONE ATRIAL ATRIUM ATROCITY ATROPHY ATTACH ATTACHE
+ATTAIN ATTAR ATTEMPT ATTEND ATTENUATE ATTEST ATTIC ATTIRE ATTITUDE
+ATTORNEY ATTRACT ATTRIBUTE ATTRITION ATYPICAL AUBERGINE AUBURN AUCTION
+AUDACIOUS AUDIBLE AUDIENCE AUDIO AUDIT AUDITORIUM AUGER AUGMENT AUGUR
+AUGUST AURA AURAL AUREOLE AURICLE AURORA AUSPICE AUSTERE AUTARCHY
+AUTHENTIC AUTHOR AUTISM AUTOBAHN AUTOCRAT AUTOGRAPH AUTOMATON AUTONOMY
+AUTOPSY AUTUMN AUXILIARY AUXIN AVALANCHE AVANT AVARICE AVATAR AVENGE
+AVENUE AVER AVERAGE AVERSE AVERSION AVERT AVIAN AVIARY AVIATION AVID
+AVOCADO AVOCATION AVOCET AVOID AVOWAL AWAIT AWAKE AWARD AWARE AWE
+AWESOME AWFUL AWHILE AWKWARD AWL AWNING AWRY AXIAL AXIOM AXIS AXLE
+AXOLOTL AXON AZALEA AZIMUTH AZOIC AZURE BABBLE BABOON BABUSHKA BACCHUS
+BACHELOR BACILLUS BACKBONE BACKDROP BACKGAMMON BACKLASH BACKPACK
+BACKSTAGE BACKSTROKE BACKWARD BACKWATER BACON BACTERIA BADGE BADGER
+BADINAGE BADMINTON BAFFLE BAGATELLE BAGEL BAGGAGE BAGPIPE BAGUETTE
+BAIL BAILIFF BAILIWICK BAIRN BAIT BAIZE BAKE BAKELITE BAKERY BAKLAVA
+BALALAIKA BALCONY BALD BALDERDASH BALDRIC BALE BALEEN BALEFUL BALK
+BALLAD BALLADEER BALLAST BALLERINA BALLET BALLISTIC BALLOON BALLOT
+BALLROOM BALM BALMY BALONEY BALSA BALSAM BALUSTER BALUSTRADE BAMBINO
+BAMBOO BANAL BANANA BANDAGE BANDANA BANDEAU BANDIT BANDOLIER BANDSTAND
+BANDWAGON BANE BANG BANGLE BANISH BANISTER BANJO BANNER BANQUET BANSHEE
+BANTAM BANTER BANYAN BAOBAB BAPTISM BAPTIST BARB BARBARIAN BARBECUE
+BARBELL BARBER BARBICAN BARBITURATE BARD BARE BAREBACK BAREFOOT BARGAIN
+BARGE BARITE BARIUM BARK BARLEY BARMAID BARN BARNACLE BARNYARD BAROQUE
+BARRACK BARRACUDA BARRAGE BARREL BARREN BARRETTE BARRICADE BARRIER
+BARRISTER BARROW BARTER BARYON BARYTONE BASALT BASEBALL BASEBOARD
+BASEMENT BASH BASHFUL BASIC BASIL BASILICA BASILISK BASIN BASIS BASK
+BASKET BASMATI BASSOON BASTION BATCH BATEAU BATH BATHE BATHOS BATHROBE
+BATHTUB BATIK BATISTE BATON BATTALION BATTEN BATTER BATTERY BATTING
+BATTLE BATTLEMENT BAUBLE BAUHAUS BAUXITE BAWDY BAWL BAYBERRY BAYONET
+BAYOU BAZAAR BAZOOKA BEACH BEACON BEAD BEADLE BEAGLE BEAK BEAKER BEAM
+BEAN BEANIE BEAR BEARD BEAST BEAT BEATIFIC BEATITUDE BEATNIK BEAU
+BEAUTIFUL BEAUTY BEAVER BECALM BECKON BECOME BEDBUG BEDDING BEDECK
+BEDLAM BEDPAN BEDPOST BEDRAGGLED BEDROCK BEDROOM BEDSIDE BEDSORE BEDSPREAD
+BEDSTEAD BEDTIME BEECH BEEF BEEHIVE BEELINE BEER BEESWAX BEET BEETLE
+BEFALL BEFIT BEFOG BEFORE BEFOUL BEFRIEND BEGET BEGGAR BEGIN BEGONIA
+BEGRUDGE BEGUILE BEHALF BEHAVE BEHAVIOR BEHEAD BEHEMOTH BEHEST BEHIND
+BEHOLD BEHOOVE BEIGE BELABOR BELATED BELAY BELCH BELEAGUER BELFRY BELIE
+BELIEF BELIEVE BELITTLE BELL BELLADONNA BELLE BELLHOP BELLICOSE
+BELLIGERENT BELLOW BELLOWS BELLWETHER BELLY BELONG BELOVED BELOW BELT
+BELUGA BEMUSE BENCH BEND BENEATH BENEDICTINE BENEFIT BENEVOLENT BENIGN
+BENT BENTHIC BENZENE BEQUEATH BEQUEST BERATE BEREAVE BEREFT BERET
+BERG BERGAMOT BERIBERI BERM BERRY BERSERK BERTH BERYL BERYLLIUM BESEECH
+BESET BESIDE BESIEGE BESMIRCH BESOM BESOT BESPATTER BESPEAK BESPOKE
+BESTOW BESTRIDE BETEL BETHINK BETIDE BETOKEN BETRAY BETROTH BETTER
+BETWEEN BEVEL BEVERAGE BEVY BEWAIL BEWARE BEWILDER BEWITCH BEYOND
+BEZEL BEZOAR BIAS BIATHLON BIB BIBLE BIBLICAL BIBLIOGRAPHY BICEPS
+BICKER BICONCAVE BICYCLE BID BIDET BIENNIAL BIER BIFOCAL BIFURCATE
+BIGAMY BIGHT BIGOT BIJOU BIKE BIKINI BILATERAL BILE BILGE BILINGUAL
+BILIOUS BILK BILLBOARD BILLET BILLIARDS BILLION BILLOW BIMODAL BIN
+BINARY BIND BINGE BINGO BINNACLE BINOCULAR BINOMIAL BIOCHEMISTRY
+BIODEGRADABLE BIOGRAPHY BIOLOGY BIOMASS BIOME BIOMETRY BIOPSY BIOSCOPE
+BIOSPHERE BIOTA BIOTECH BIPED BIPLANE BIPOLAR BIRCH BIRD BIREME
+BIRTH BISCUIT BISECT BISHOP BISMUTH BISON BISQUE BISTRO BITCH BITE
+BITTER BITTERN BITUMEN BIVALVE BIVOUAC BIZARRE BLAB BLACKBERRY BLACKBIRD
+BLACKBOARD BLACKEN BLACKGUARD BLACKJACK BLACKLIST BLACKMAIL BLACKOUT
+BLACKSMITH BLADDER BLADE BLAH BLAME BLANCH BLAND BLANDISH BLANK BLANKET
+BLARE BLARNEY BLASE BLASPHEME BLAST BLAZE BLAZON BLEACH BLEAK BLEAR
+BLEAT BLEED BLEMISH BLENCH BLEND BLESS BLIGHT BLIMP BLIND BLINK BLINTZ
+BLIP BLISS BLISTER BLITHE BLITZ BLIZZARD BLOAT BLOB BLOCK BLOCKADE
+BLOCKBUSTER BLOC BLOND BLOODHOUND BLOODSHED BLOOM BLOOPER BLOSSOM BLOT
+BLOTCH BLOUSE BLOW BLOWER BLOWOUT BLOWPIPE BLUBBER BLUDGEON BLUEBELL
+BLUEBERRY BLUEBIRD BLUEGRASS BLUEPRINT BLUES BLUET BLUFF BLUISH BLUNDER
+BLUNT BLUR BLURB BLURT BLUSH BLUSTER BOA BOAR BOARD BOARDWALK BOAST
+BOAT BOATSWAIN BOB BOBBIN BOBBLE BOBCAT BOBOLINK BOBSLED BOBTAIL
+"""
+
+# Plain English sentences completely unrelated to Ricky McCormick's case
+# (converted to vowel-dropped + random -E abbreviations for Control 2)
+SYNTHETIC_ENGLISH_CORPUS = """
+The morning train arrived early at the northern station while commuters waited
+under the glass canopy. A baker arranged fresh sourdough loaves along the wooden
+counter and checked the oven temperature before opening the front door. Outside
+the library, children gathered dry maple leaves near the stone fountain and
+counted red squirrels climbing the oak branches. Later in the afternoon, a quiet
+storm drifted across the valley, bringing steady rain over the quiet harbor,
+dark clouds above the lighthouse, and cool wind through the pine forest.
+Engineers inspected the concrete bridge supports, recorded water depth measurements
+in a spiral notebook, and scheduled routine maintenance for next Tuesday morning.
+At the community center, volunteers sorted donated winter coats, stacked canned
+soup on metal shelves, and prepared warm tea for neighborhood visitors.
+""".upper()
+
+
+def make_custom_rule_engine(
+    strip_suffix2: str,
+    strip_suffix1: str,
+    sub_from: str,
+    sub_to: str,
+    drop_letter: str,
+    swap_a: str,
+    swap_b: str,
+    digraph_from: str,
+    digraph_to: str,
+):
+    """Factory returning a deterministic 5-rule transformer with identical DOF to rules.py."""
+    def transform(token: str) -> set[str]:
+        t = re.sub(r"[^A-Z]", "", token.upper())
+        if len(t) < 3:
+            return set()
+        stems = {t}
+        if t.endswith(strip_suffix2) and len(t) > 3:
+            stems.add(t[:-2])
+        if t.endswith(strip_suffix1) and len(t) > 2:
+            stems.add(t[:-1])
+
+        r3 = set(stems)
+        for s in stems:
+            if sub_from in s:
+                r3.add(s.replace(sub_from, sub_to))
+
+        r2 = set(r3)
+        for s in r3:
+            if drop_letter in s and len(s) >= 3:
+                r2.add(s.replace(drop_letter, "", 1))
+
+        r4 = set(r2)
+        for s in r2:
+            if swap_a in s:
+                r4.add(s.replace(swap_a, swap_b, 1))
+            if swap_b in s:
+                r4.add(s.replace(swap_b, swap_a, 1))
+            if digraph_from in s:
+                r4.add(s.replace(digraph_from, digraph_to, 1))
+
+        out = set()
+        for cand in r4:
+            sk = consonant_skeleton(cand)
+            if len(sk) >= 3:
+                out.add(sk)
+        return out
+
+    return transform
+
+
+def eval_engine(tokens: list[str], transform_fn, sk_index: dict[str, list[str]], n_trials: int, rng: random.Random) -> dict:
+    elig = [t for t in tokens if len(t) >= 3]
+    if not elig:
+        return {"hits": 0, "elig": 0, "rate": 0.0, "null_mean": 0.0, "lift": 0.0, "p": 1.0}
+
+    def count_hits(tok_list: list[str]) -> int:
+        h = 0
+        for tok in tok_list:
+            cands = transform_fn(tok)
+            if any(sk in sk_index for sk in cands):
+                h += 1
+        return h
+
+    real_hits = count_hits(elig)
+    real_rate = real_hits / len(elig)
+
+    null_rates = []
+    ge = 0
+    for _ in range(n_trials):
+        shuf = []
+        for tok in elig:
+            c = list(tok)
+            rng.shuffle(c)
+            shuf.append("".join(c))
+        nr = count_hits(shuf) / len(elig)
+        null_rates.append(nr)
+        if nr >= real_rate:
+            ge += 1
+
+    null_mean = sum(null_rates) / n_trials
+    lift = real_rate / null_mean if null_mean > 0 else float("inf")
+    return {
+        "hits": real_hits,
+        "elig": len(elig),
+        "rate": real_rate,
+        "null_mean": null_mean,
+        "lift": lift,
+        "p": (ge + 1) / (n_trials + 1),
+    }
+
+
+def make_synthetic_abbreviations(prose: str, rng: random.Random) -> list[str]:
+    """Convert plain English prose into generic vowel-dropped + random -E/-SE abbreviations."""
+    words = re.findall(r"[A-Z]+", prose.upper())
+    abbrevs = []
+    for w in words:
+        if len(w) <= 2:
+            abbrevs.append(w)
+            continue
+        sk = consonant_skeleton(w)
+        r = rng.random()
+        if r < 0.35:
+            sk = sk + "SE"
+        elif r < 0.65:
+            sk = sk + "E"
+        abbrevs.append(sk)
+    return abbrevs
+
+
+def main() -> None:
+    rng = random.Random(42)
+    n_trials = 500
+
+    # Prepare exact 737-word unrelated dictionary (zero overlap with CORE_ENGLISH_WORDS)
+    raw_unrel = sorted({w for w in re.findall(r"[A-Z]+", UNRELATED_DOMAIN_WORDS_RAW) if w not in CORE_ENGLISH_WORDS and len(w) >= 3})
+    assert len(raw_unrel) >= len(CORE_ENGLISH_WORDS), f"Need {len(CORE_ENGLISH_WORDS)}, got {len(raw_unrel)}"
+    unrelated_dict = set(raw_unrel[:len(CORE_ENGLISH_WORDS)])
+    assert len(unrelated_dict) == len(CORE_ENGLISH_WORDS)
+
+    core_idx = build_skeleton_index(CORE_ENGLISH_WORDS)
+    unrel_idx = build_skeleton_index(unrelated_dict)
+
+    all_tokens = extract_alpha_tokens(NOTE_1_LINES + NOTE_2_LINES)
+
+    print("=" * 76)
+    print("ADVERSARIAL BENCHMARK SUITE FOR RICKY McCORMICK 5-RULE HYPOTHESIS")
+    print("=" * 76)
+
+    # ------------------------------------------------------------------
+    # CONTROL 1: Competing Arbitrary Rulesets (Same Complexity / DOF)
+    # ------------------------------------------------------------------
+    print("\n[CONTROL 1] COMPETING ARBITRARY RULESETS (IDENTICAL COMPLEXITY)")
+    print("-" * 76)
+    ours = eval_engine(all_tokens, generate_rule_skeletons, core_idx, n_trials, rng)
+    print(
+        f"  OUR 5-RULE MODEL (-SE/-E, X->S, -L, P<->F/F->TH):\n"
+        f"    Real = {ours['hits']:2d}/{ours['elig']} ({100*ours['rate']:5.1f}%) | "
+        f"Null = {100*ours['null_mean']:5.1f}% | Lift = {ours['lift']:.2f}x | p = {ours['p']:.4f}"
+    )
+
+    rivals = [
+        ("Rival A (-TE/-A, K->C, -R, P<->B/B->V)", make_custom_rule_engine("TE", "A", "K", "C", "R", "P", "B", "B", "V")),
+        ("Rival B (-NE/-N, Z->S, -T, D<->T/T->S)", make_custom_rule_engine("NE", "N", "Z", "S", "T", "D", "T", "T", "S")),
+        ("Rival C (-RE/-R, G->J, -N, C<->K/K->G)", make_custom_rule_engine("RE", "R", "G", "J", "N", "C", "K", "K", "G")),
+        ("Rival D (-LE/-D, M->N, -S, V<->F/F->W)", make_custom_rule_engine("LE", "D", "M", "N", "S", "V", "F", "F", "W")),
+    ]
+    for label, fn in rivals:
+        res = eval_engine(all_tokens, fn, core_idx, n_trials, rng)
+        print(
+            f"  {label}:\n"
+            f"    Real = {res['hits']:2d}/{res['elig']} ({100*res['rate']:5.1f}%) | "
+            f"Null = {100*res['null_mean']:5.1f}% | Lift = {res['lift']:.2f}x | p = {res['p']:.4f}"
+        )
+
+    # 100 Random Rulesets
+    consonants = list("BCDFGHJKLMNPQRSTVWXZ")
+    vowels = list("AEIOU")
+    rand_rates = []
+    rand_lifts = []
+    beat_rate = 0
+    beat_lift = 0
+    for _ in range(100):
+        s2 = rng.choice(consonants) + rng.choice(vowels)
+        s1 = rng.choice(vowels)
+        sf, st = rng.sample(consonants, 2)
+        dl = rng.choice(consonants)
+        sa, sb = rng.sample(consonants, 2)
+        df = sb
+        dt = rng.choice(["TH", "SH", "CH", "PH"])
+        rfn = make_custom_rule_engine(s2, s1, sf, st, dl, sa, sb, df, dt)
+        rres = eval_engine(all_tokens, rfn, core_idx, 50, rng)
+        rand_rates.append(rres["rate"])
+        rand_lifts.append(rres["lift"])
+        if rres["rate"] >= ours["rate"]:
+            beat_rate += 1
+        if rres["lift"] >= ours["lift"]:
+            beat_lift += 1
+
+    print(
+        f"  100 RANDOM 5-RULE SETS (same DOF):\n"
+        f"    Mean Real = {100*sum(rand_rates)/100:5.1f}% (beat ours: {beat_rate}/100) | "
+        f"Mean Lift = {sum(rand_lifts)/100:.2f}x (beat ours: {beat_lift}/100)"
+    )
+
+    # ------------------------------------------------------------------
+    # CONTROL 2: Synthetic Vowel-Dropped English Abbreviations
+    # ------------------------------------------------------------------
+    print("\n[CONTROL 2] COMPETING HYPOTHESIS: GENERIC ENGLISH ABBREVIATIONS")
+    print("-" * 76)
+    syn_tokens = make_synthetic_abbreviations(SYNTHETIC_ENGLISH_CORPUS, rng)
+    syn_res = eval_engine(syn_tokens, generate_rule_skeletons, core_idx, n_trials, rng)
+    print(
+        f"  Synthetic vowel-dropped + -E/-SE English prose (n_elig={syn_res['elig']}):\n"
+        f"    Real = {syn_res['hits']:2d}/{syn_res['elig']} ({100*syn_res['rate']:5.1f}%) | "
+        f"Null = {100*syn_res['null_mean']:5.1f}% | Lift = {syn_res['lift']:.2f}x | p = {syn_res['p']:.4f}"
+    )
+
+    # ------------------------------------------------------------------
+    # CONTROL 3: Unrelated-Domain 737-Word Dictionary Control
+    # ------------------------------------------------------------------
+    print("\n[CONTROL 3] DICTIONARY CONTROL (EXACT SAME SIZE: 737 WORDS EACH)")
+    print("-" * 76)
+    unrel_res = eval_engine(all_tokens, generate_rule_skeletons, unrel_idx, n_trials, rng)
+    print(
+        f"  Everyday Spoken English (737 words) :\n"
+        f"    Real = {ours['hits']:2d}/{ours['elig']} ({100*ours['rate']:5.1f}%) | "
+        f"Null = {100*ours['null_mean']:5.1f}% | Lift = {ours['lift']:.2f}x | p = {ours['p']:.4f}"
+    )
+    print(
+        f"  Unrelated Domain English (737 words):\n"
+        f"    Real = {unrel_res['hits']:2d}/{unrel_res['elig']} ({100*unrel_res['rate']:5.1f}%) | "
+        f"Null = {100*unrel_res['null_mean']:5.1f}% | Lift = {unrel_res['lift']:.2f}x | p = {unrel_res['p']:.4f}"
+    )
+
+    # ------------------------------------------------------------------
+    # CONTROL 4: Stratified by Token Length
+    # ------------------------------------------------------------------
+    print("\n[CONTROL 4] STRATIFIED BY TOKEN LENGTH (LEN=3, 4, 5, >=6)")
+    print("-" * 76)
+    buckets = [
+        ("len == 3", [t for t in all_tokens if len(t) == 3]),
+        ("len == 4", [t for t in all_tokens if len(t) == 4]),
+        ("len == 5", [t for t in all_tokens if len(t) == 5]),
+        ("len >= 6", [t for t in all_tokens if len(t) >= 6]),
+    ]
+    for name, btoks in buckets:
+        bres = eval_engine(btoks, generate_rule_skeletons, core_idx, n_trials, rng)
+        print(
+            f"  {name:8s} (n={bres['elig']:2d}) : "
+            f"Real = {bres['hits']:2d}/{bres['elig']:2d} ({100*bres['rate']:5.1f}%) | "
+            f"Null = {100*bres['null_mean']:5.1f}% | Lift = {bres['lift']:5.2f}x | p = {bres['p']:.4f}"
+        )
+
+
+if __name__ == "__main__":
+    main()
